@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#15191a">
+<link rel="icon" href="./crest.svg" type="image/svg+xml">
+<title>Janis the Savage • Ashen Tide</title>
+</head>
+<body>
+<canvas id="world" aria-label="Minato district"></canvas>
+<div id="loading"><img src="./crest.svg" alt=""><strong>ASHEN TIDE</strong><span id="loadingText">Entering Minato</span><i></i></div>
+<section id="hud" hidden>
+  <div id="shade"></div>
+  <div id="markers"></div>
+  <div id="warden" hidden><b>THE WARDEN</b><div class="track"><div id="bossHp"></div></div></div>
+  <div id="upper">
+    <div class="health"><img src="./crest.svg" alt="">
+      <div class="barGroup"><div class="identity"><b>JANIS</b><small><span id="health">100</span> / 100</small></div>
+      <div class="track"><div id="hp"></div></div><div class="ticks"></div></div>
+    </div>
+    <div class="order"><span class="diamond"></span><div><b id="district">Shinbashi Crossing</b><span id="mission">Reach the first relay</span></div></div>
+  </div>
+  <button id="radar" data-action="map" title="District map (M)"><canvas id="map" width="420" height="420"></canvas><span><kbd>M</kbd> MINATO <i>/</i> 07</span></button>
+  <div id="status"></div>
+  <div id="commands"></div>
+  <div id="helper"><span><kbd>WASD</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>Drag</kbd> Look</span><span><kbd>Esc</kbd> Menu</span></div>
+  <div id="message" role="status"></div>
+  <button id="use" data-action="use" hidden></button>
+  <button id="menu" data-action="pause" title="Pause and controls (Esc)" aria-label="Pause"><i></i><i></i></button>
+  <div id="pad"><i></i></div>
+</section>
+<section id="modal" hidden></section>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
