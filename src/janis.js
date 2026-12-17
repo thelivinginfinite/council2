@@ -741,6 +741,7 @@ function animate(r,appear){
     }
     const [gx,gy,gz,bx,by,bz]=section(attacks[combo%3]||attacks[0],attack)
     const grip=V(gx,gy,gz)
+    if(state.resting)grip.set(.268,.9,-.09)
     grip.x+=.045*gait*sin(phase)+.063*roll
     grip.y+=.022*gait*cos(phase*2)+.009*breath+.031*flinch
     grip.z+=.035*gait*cos(phase)

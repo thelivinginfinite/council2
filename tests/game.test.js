@@ -279,3 +279,25 @@ test('malformed or unknown saves fall back to a playable new game', () => {
     { ...fresh, suit: { gear: 3, wet: 0, soil: 0 } }
   ]) assert.deepEqual(reload(save).snapshot(), fresh)
 })
+
+test('the Warden pulse gives a warning, hits once and rewards a timed evade', () => {
+  for (const evade of [false, true]) {
+    const game = new Game()
+    game.stage = relays.length - 1
+    game.spawn()
+    game.active = true
+    game.pulseDelay = 0
+    game.p.fear = 80
+    game.command = 6
+    const boss = game.enemies[0]
+    place(game.p, { x: boss.x + 3, z: boss.z })
+    for (let i = 0; i < 66; i++) game.shockwave(dt)
+    assert.equal(game.p.hp, 100)
+    assert.ok(game.pulse)
+    if (evade) game.evade(1, 0)
+    for (let i = 0; i < 70; i++) game.shockwave(dt)
+    assert.equal(game.pulse, null)
+    assert.equal(game.p.hp, evade ? 100 : 86)
+    assert.equal(game.command, evade ? 3 : 6)
+  }
+})

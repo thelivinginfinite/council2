@@ -3,7 +3,7 @@
 @font-face{font-family:Manrope;font-weight:200 800;src:url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2') format('woff2')}
 :root{--gold:#ffd07c;--bone:#fffbee;--sea:#9ff2db;--edge:clamp(21px,3.2vw,66px);--type:'Barlow Condensed',sans-serif;--glow:0 1px 4px #080d11,0 0 13px #0a0d0fc2;color:var(--bone);font:650 clamp(13px,1.03vw,17px) Manrope,sans-serif;font-variant-numeric:tabular-nums}
 *{box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
-body{background:#15191a;margin:0;overflow:hidden;touch-action:none}
+body{background:#15191a;margin:0;min-height:100dvh;overflow:hidden;touch-action:none}
 [hidden]{display:none!important}
 button{appearance:none;font:inherit;color:inherit;outline-offset:5px;border:none;background:none;cursor:pointer;padding:0}
 button:disabled{cursor:default;opacity:.48}
@@ -99,7 +99,7 @@ kbd:has(svg){border:none;background:none;padding:0;box-shadow:none;min-width:0}
 .poi.bathroom,.poi.log{color:#c5ecff}
 #modal{display:grid;place-items:center;background:#060e11b8;backdrop-filter:blur(8px);overflow:auto;touch-action:pan-y;padding:4vh 0}
 article{position:relative;background:linear-gradient(122deg,#242c2bfa,#141b1bf7);width:min(94vw,36rem);box-shadow:0 15px 70px #0006;border:1px solid #e3dcc939;padding:2.75rem 3rem;animation:arrive .24s ease}
-@keyframes arrive{from{opacity:0;transform:translateY(6px)}}
+@keyframes arrive{from{opacity:.8;transform:translateY(6px)}}
 .eyebrow{font:500 1.08em var(--type);text-transform:uppercase;letter-spacing:.18em;color:var(--gold)}
 h1{margin:.2em 0 .5em;font:500 3em/1 var(--type);text-transform:uppercase;letter-spacing:.04em}
 p{font-size:.97rem;line-height:1.72;color:#c9ccc5;font-weight:510;margin:1em 0 1.4em}
@@ -122,11 +122,11 @@ p{font-size:.97rem;line-height:1.72;color:#c9ccc5;font-weight:510;margin:1em 0 1
 .piece small,.report small{display:block;font-weight:500;margin-top:.2em;opacity:.75}
 .piece span{flex:1}
 .pharmacy .primary{margin-top:1.5em}
-.bathroom article{background:linear-gradient(97deg,#4e5753 0,#1e2726 56%,#151c1d 100%);grid-template-columns:1fr 1fr;padding-left:0}
+.bathroom article{background:linear-gradient(97deg,#25302f 0,#1e2726 56%,#151c1d 100%);grid-template-columns:1fr 1fr;padding-left:2.2em}
 .doll{position:relative;height:clamp(340px,68vh,660px);background:radial-gradient(ellipse closest-side,#ccbc9840,transparent)}
 #doll{width:100%;height:100%;cursor:grab}
 #doll:active{cursor:grabbing}
-#modal .rotate{position:absolute;bottom:-1.38em;left:50%;transform:translateX(-50%);padding:.52em 1em!important;font-size:.88rem;white-space:nowrap}
+#modal .rotate{position:absolute;bottom:.58em;left:50%;transform:translateX(-50%);padding:.46em .86em!important;font-size:.88rem;white-space:nowrap;background:#111b1bfd!important}
 .report{justify-content:space-around;text-align:center;margin:1.5em auto;font:500 1.8em var(--type)}
 .report small{font:600 .9rem Manrope,sans-serif}
 @media(max-width:980px){
