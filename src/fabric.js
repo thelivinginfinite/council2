@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { prepareDrape, drapeWeights } from './drape.js'
 
 // The two halves of the travel map are the back and front of the garment.
 // R and G store the arrival times of water and pigment. B is local porosity.
@@ -22,7 +23,10 @@ export async function loadFabric() {
       clearcoat: 1, sheen: 1, sheenColor: 0x524e46, sheenRoughness: .83
     })
     mesh.material = material
-    if (sample) material.defines.SWATCH = 1
+    if (sample) {
+      material.defines.SWATCH = 1
+      prepareDrape(mesh,true)
+    }
     const condition = new T.Vector4()
     material.onBeforeCompile = shader => {
       shader.uniforms.condition = { value: condition }
@@ -37,6 +41,7 @@ export async function loadFabric() {
         .replace('#include <lights_physical_fragment>', finish)
     }
     return (water, pigment, gear = 0, drying = 0) => {
+      drapeWeights(mesh.morphTargetInfluences,sample,gear,pigment,water,drying)
       condition.set(Math.pow(water / 100, .7), Math.pow(pigment / 100, .68), gear, drying)
     }
   }
@@ -50,9 +55,6 @@ const vertex = /* glsl */ `
   // Bind space keeps the wet front continuous across UV seams, including
   // mirrored panels. Straps and hard parts have zero fabric weight.
   clothPos = vec4(position, _fabric);
-  vec3 d = (position - vec3(0., .945, .125)) / vec3(.14, .085, .09);
-  float padding = condition.z == 2. ? .012 : condition.z * .005;
-  transformed.z += padding * exp(-dot(d, d));
 #endif
 `
 

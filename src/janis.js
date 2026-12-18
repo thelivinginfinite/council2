@@ -2,6 +2,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { loadFabric } from './fabric.js'
+import { prepareDrape } from './drape.js'
 import { shotPhase, clamp } from './game.js'
 
 const { sin, cos, abs, sqrt, exp, PI, max, min } = Math
@@ -25,6 +26,8 @@ export async function loadJanis() {
   gun.position.set(-.038, -.018, -.073)
   scene.getObjectByName('handR').add(gun)
   scene.name = 'Janis'
+  prepareDrape(scene.getObjectByName('Suit'))
+  prepareDrape(scene.getObjectByName('Holstered'))
   scene.traverse(part => {
     if (!part.isMesh) return
     part.castShadow = part.receiveShadow = true
@@ -56,9 +59,11 @@ function poseJanis(root, fitFabric, { resting = false } = {}) {
   const hip = part('pelvis'), spine = part('spine'), chest = part('chest'), head = part('head')
   const gun = part('Sidearm'), slide = part('slide'), trigger = part('arm_right_finger_2b')
   const support = ['2a','2b','2c','3a','3b','3c'].map(id => part('arm_left_finger_'+id))
-  const appear = fitFabric(part('Suit'))
+  const suit = part('Suit'), holstered = part('Holstered')
+  const appear = fitFabric(suit)
   const standingHeight = hip.position.y
-  part('Holstered').visible = resting
+  holstered.visible = resting
+  if (resting) holstered.morphTargetInfluences = suit.morphTargetInfluences
   gun.visible = !resting
   if (!resting) part('arm_right_finger_2a').rotation.x=.20
   if (resting) {

@@ -23,6 +23,9 @@ export function labPanel(){
     ${slider('water','Wetness',74)}
     ${slider('pigment','Staining',32)}
     ${slider('drying','Evaporation',0)}
+    <div class="lab-row" id="fit" role="group" aria-label="Preview protection" hidden>
+      <button>Regular</button><button>Pull-ups</button><button>Heavy-duty</button>
+    </div>
     <div class="lab-row">
       <button id="cycle">Play cycle</button>
       <button id="clean">Clean</button>
@@ -49,12 +52,19 @@ export function createLab(renderer,createJanis,fitFabric,reflect){
   rim.position.set(2,1,-2)
   scene.add(sample.root,model.root,key,rim,new T.HemisphereLight(0xecf4ff,0xb7c0c2,1.15))
   camera.position.z=3
-  let canvas, controls, elapsed, onSuit, angle
+  let canvas, controls, elapsed, onSuit, angle, gear
   function setup(dest,player){
     canvas=dest
     controls=document.getElementById('lab')
     const get=id=>controls.querySelector('#'+id)
     const play=get('cycle')
+    const fit=get('fit')
+    function select(index){
+      gear=index
+      Array.from(fit.children).forEach((button,i)=>button.setAttribute('aria-pressed',i===gear))
+    }
+    Array.from(fit.children).forEach((button,i)=>button.onclick=()=>select(i))
+    select(player.gear)
     const stop=()=>{elapsed=null;play.textContent='Play cycle'}
     const display=()=>{
       for(const input of controls.querySelectorAll('input')){
@@ -64,6 +74,7 @@ export function createLab(renderer,createJanis,fitFabric,reflect){
     }
     function change(suit){
       onSuit=suit
+      fit.hidden=!suit
       get('swatch').setAttribute('aria-pressed',!suit)
       get('suit').setAttribute('aria-pressed',suit)
       sample.root.visible=!suit
@@ -82,7 +93,7 @@ export function createLab(renderer,createJanis,fitFabric,reflect){
     get('swatch').onclick=()=>change(false)
     get('suit').onclick=()=>change(true)
     get('clean').onclick=()=>{stop();set(0,0,0)}
-    get('current').onclick=()=>{stop();set(player.wet,player.soil,0)}
+    get('current').onclick=()=>{stop();select(player.gear);set(player.wet,player.soil,0)}
     play.onclick=()=>{
       if(elapsed!==null){stop();return}
       elapsed=0
@@ -127,7 +138,7 @@ export function createLab(renderer,createJanis,fitFabric,reflect){
       renderer.setPixelRatio(1)
       renderer.setSize(canvas.width,canvas.height,false)
     }
-    const span=onSuit?Math.max(2.04,.85*h/w):Math.max(.63,.49*h/w)
+    const span=onSuit?Math.max(2.04,.85*h/w):Math.max(.67,.49*h/w)
     camera.top=span*50/value('zoom')
     camera.bottom=-camera.top
     camera.right=camera.top*w/h
@@ -136,7 +147,7 @@ export function createLab(renderer,createJanis,fitFabric,reflect){
     camera.updateProjectionMatrix()
     if(onSuit){
       model.root.rotation.y=angle
-      model.update(dt,{wet,soil,drying,gear:player.gear})
+      model.update(dt,{wet,soil,drying,gear})
     }else{
       sample.root.rotation.y=angle
       color(wet,soil,0,drying)

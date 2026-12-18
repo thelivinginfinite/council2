@@ -37,6 +37,8 @@ Janis uses [a self-contained GLB](src/assets/motoko.glb) converted from `motoko/
 
 Press **V** or append `?fabric` to the game URL. Switch between the hanging sample and the suit, drag to rotate, scroll to zoom and move the light to inspect highlights. Adjust wetness and stain independently, then increase drying to see the surface sheen fade while pigment remains. Play the cycle for an automatic comparison. The lab leaves the game meters unchanged.
 
+Select **On suit** to compare regular underwear, pull-ups and heavy-duty briefs. Staining increases the sag on both samples. Evaporation removes the weight of the moisture while deposited material continues to weigh the fabric down. **Clean** resets the fabric while preserving the selected fit. **Match game** also restores your equipped fit.
+
 The shader samples baked liquid and pigment spread maps and a twill texture. Run `node tools/bake-fabric.mjs` to regenerate `src/assets/wicking.png` and `src/assets/twill.png`.
 
 ## Testing GitHub Pages

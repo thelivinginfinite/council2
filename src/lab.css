@@ -9,6 +9,8 @@
 #lab output{float:right;color:var(--sea);font:600 1.25rem var(--type)}
 #lab input{width:100%;height:1.2rem;margin:.7rem 0 0;accent-color:var(--sea);cursor:pointer;touch-action:none}
 .lab-row{display:flex;gap:.45rem}
+#fit{margin-bottom:.75rem}
+#fit[hidden]{display:none}
 #lab .lab-row button{padding:.85em .4em;flex:1;white-space:nowrap;font:600 1.02rem var(--type);text-transform:uppercase;letter-spacing:.055em}
 #lab .lab-row [aria-pressed=true],#lab #cycle{border-color:var(--gold);color:var(--gold);background:#ffd07c12}
 .lab-optics{margin-top:1.65em;border-top:1px solid #fff2}
