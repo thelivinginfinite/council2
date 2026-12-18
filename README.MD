@@ -30,6 +30,8 @@ Progress is local to your browser. Relays set checkpoints. Equipment changes, ph
 
 Use Node.js 24 and a WebGL 2 browser. Install with `npm ci`, start with `npm run dev` and run the simulation tests with `npm test`. The game uses Three.js, procedural geometry and textures, skeletal animation and Web Audio. Sound starts on the first interaction. All runtime assets are served locally.
 
+Janis uses [a self-contained GLB](src/assets/motoko.glb) converted from `motoko/generic_item.mesh.ascii` and its textures. Gameplay and the equipment preview share the model with separate poses. The rig faces −Z, with limb segments along local −Y. Keep the `_FABRIC` attribute for suit effects and the `blade`, `swordBase` and `swordTip` nodes for the greatsword and its trail when editing the model.
+
 ## Testing GitHub Pages
 
 Run `npm run build` and `npm run preview`. With Chrome installed, run `npm run test:browser` from a second terminal. Pass a URL after `--` to check a deployed copy. The build uses relative asset paths so it works under a repository subdirectory.

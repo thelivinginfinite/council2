@@ -14,10 +14,10 @@ function write(key,data){
   try{localStorage.setItem(key,JSON.stringify(data))}
   catch{toast('Local saving unavailable')}
 }
-function boot(){
+async function boot(){
   const settings={audio:true,quality:matchMedia('(pointer:coarse)').matches?'Balanced':'High',...read(PREFS)}
   if(!['High','Balanced','Low'].includes(settings.quality))settings.quality='High'
-  const view=createView(settings),audio=createAudio(),ui=makeUI(),o=view.orbit
+  const view=await createView(settings),audio=createAudio(),ui=makeUI(),o=view.orbit
   audio.enable(settings.audio)
   let checkpoint=read(SAVE)
   let game=new Game(view.colliders,onEvent,checkpoint)
@@ -247,9 +247,9 @@ function boot(){
   }
   requestAnimationFrame(frame)
 }
-requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  try{boot()}catch(e){
-    $('loadingText').textContent='Unable to start. Enable WebGL 2 and reload.'
+requestAnimationFrame(()=>requestAnimationFrame(async ()=>{
+  try{await boot()}catch(e){
+    $('loadingText').textContent='Unable to load the game. Check your connection and WebGL 2, then reload.'
     console.error(e)
   }
 }))

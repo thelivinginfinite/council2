@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { createJanis } from './janis.js'
+import { loadJanis } from './janis.js'
 import { createPartner,createEnemy } from './actors.js'
 import { makeLight,transmitter,composite,streetReflections } from './sky.js'
 import { createEffects,contact,landmarks,threat } from './fx.js'
@@ -8,7 +8,8 @@ import { createBathroom } from './city-wc.js'
 import { clamp,turn,angle,distance } from './game.js'
 
 const traits={High:[1.5,2048],Balanced:[1,1024],Low:[.78,512]}
-export function createView(settings){
+export async function createView(settings){
+  const createJanis=await loadJanis()
   const canvas=document.getElementById('world')
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:true})
   renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -136,12 +137,11 @@ export function createView(settings){
     const dest=document.getElementById('doll')
     if(!dest||!dest.clientWidth)return
     if(!dollView){
-      const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,1,.05,12),model=createJanis(),helper=createPartner()
+      const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,1,.05,12),model=createJanis({resting:true}),helper=createPartner()
       createBathroom(scene)
       helper.root.position.set(.64,0,-1.1)
       helper.root.rotation.y=2.72
       helper.root.getObjectByName('hammer').scale.setScalar(.00001)
-      model.root.getObjectByName('blade').scale.setScalar(.00001)
       const pack=new T.Group()
       for(const [w,h,d,y,z,c] of [[.38,.24,.18,0,0,0xe7e3cd],[.32,.17,.05,0,-.1,0x294442],[.04,.13,.015,0,-.132,0xa8eedc],[.13,.04,.015,0,-.132,0xa8eedc],[.26,.032,.13,.14,0,0x313534]]){
         const part=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c}))
@@ -162,7 +162,7 @@ export function createView(settings){
     const {scene:studio,cam,model,helper}=dollView
     model.root.rotation.y=dollAngle
     const time=performance.now()*.001
-    model.update(dt,{time,gear:game.selection,wet:game.p.wet,soil:game.p.soil,resting:true})
+    model.update(dt,{time,gear:game.selection,wet:game.p.wet,soil:game.p.soil})
     helper.update(dt,{time})
     for(const s of [-1,1]){
       helper.root.getObjectByName('arm'+s).rotation.set(.13,0,-s*.085)
