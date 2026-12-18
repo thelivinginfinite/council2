@@ -1,3 +1,4 @@
+import { createLab } from './lab.js'
 import * as T from 'three'
 import { loadJanis } from './janis.js'
 import { createPartner,createEnemy } from './actors.js'
@@ -9,7 +10,7 @@ import { clamp,turn,angle,distance } from './game.js'
 
 const traits={High:[1.5,2048],Balanced:[1,1024],Low:[.78,512]}
 export async function createView(settings){
-  const createJanis=await loadJanis()
+  const {createJanis,fitFabric}=await loadJanis()
   const canvas=document.getElementById('world')
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:true})
   renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -182,5 +183,10 @@ export async function createView(settings){
     ctx.drawImage(canvas,0,0)
   }
   resize()
-  return {colliders:city.colliders,render,orbit,resize,reset,fx,paperDoll,rotateDoll:delta=>{dollAngle+=delta}}
+  let studio
+  function lab(dt, game){
+    studio ??= createLab(renderer,createJanis,fitFabric,reflect)
+    studio(dt,game.p)
+  }
+  return {lab,colliders:city.colliders,render,orbit,resize,reset,fx,paperDoll,rotateDoll:delta=>{dollAngle+=delta}}
 }

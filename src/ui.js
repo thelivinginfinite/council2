@@ -1,5 +1,6 @@
 import { clamp, gear, sites, logs, relays, distance, turn, angle } from './game.js'
 import { Vector3 } from 'three'
+import { labPanel } from './lab.js'
 import { drawMap } from './map.js'
 
 const $=id=>document.getElementById(id)
@@ -8,7 +9,7 @@ const icons={
   wet:'M12 2C9 7 5 11 5 15A7 7 0 0 0 19 15C19 11 15 7 12 2ZM8 15Q8 18 11 18',
   soil:'M3 10L12 4L21 10L12 15ZM3 14L12 19L21 14M3 18L12 23L21 18',
   gear:'M2 5Q12 7 22 5L21 11Q16 11 14 19H10Q8 11 3 11ZM3 9Q12 11 21 9',
-  slash:'M7 14L17 4L22 2L20 7L10 17M3 12L12 21M7 17L2 22M17 7L9 15',
+  pistol:'M2 5H22V10H14L12 14H8L6 20H2L5 10H2ZM5 10H14M9 10L8 14M6 5V3M20 5V3',
   dash:'M3 6H11L6 12L11 18H3M10 3L19 12L10 21M16 3L24 12L16 21',
   rook:'M2 4L9 7L12 14L15 7L22 4L19 11L16 13L12 21L8 13L5 11ZM12 1L13.5 5L12 8L10.5 5Z',
   mouse:'M12 1Q5 1 5 8V15A7 7 0 0 0 19 15V8Q19 1 12 1ZM5 10H19M12 2V10M9 4V8M7 6V8',
@@ -28,7 +29,7 @@ export function makeUI(){
   $('status').innerHTML=[['fear','Fear'],['wet','Wetness'],['soil','Soiling']].map(([id,name])=>`
     <div class="meter ${id}">${svg(id)}<b>${name}</b><div class="gauge"><i id="${id}"></i></div><small id="${id}N"></small></div>`).join('')+
     `<div class="wear">${svg('gear')}<span id="wear"></span></div>`
-  $('commands').innerHTML=[['order','rook','Rook','Q'],['dodge','dash','Evade','Space'],['attack','slash','Strike',svg('mouse')]].map(([id,icon,name,key])=>button(id,`
+  $('commands').innerHTML=[['order','rook','Rook','Q'],['dodge','dash','Evade','Space'],['attack','pistol','Fire',svg('mouse')]].map(([id,icon,name,key])=>button(id,`
     <span class="actionIcon">${svg(icon)}<i id="${id}Cd"></i></span><span class="actionText"><kbd>${key}</kbd>${name}</span>`,'command')).join('')
   let markers={}
   const marker=(id,html,cls='')=>{
@@ -133,13 +134,14 @@ export function menu(g,settings){
   const close=button('close','×','close','aria-label="Close"')
   const tools=button('close','Return to district','primary')
   let content=''
+  if(panel==='fabric'){modal.innerHTML=labPanel();return}
   if(panel==='pause'){
     content=heading('Janis the Savage  /  Sector 07','Ashen Tide')+`
     <p>Fight alongside Rook to secure three relays and destroy the Warden guarding the command core. Evade as a strike lands to reduce fear and recharge Rook’s surge.</p>
-    <div class="keylist">${[['WASD','Move'],['Drag / Arrows','Look'],['Shift','Sprint'],['Space','Evade'],['Click / J','Strike'],['E','Interact'],['Q','Rook surge'],['F','Lock on'],['M','Map'],['Wheel','Zoom']].map(([k,v])=>`<div><kbd>${k}</kbd> ${v}</div>`).join('')}</div>
+    <div class="keylist">${[['WASD','Move'],['Drag / Arrows','Look'],['Shift','Sprint'],['Space','Evade'],['Click / J','Fire'],['E','Interact'],['Q','Rook surge'],['F','Lock on'],['M','Map'],['Wheel','Zoom']].map(([k,v])=>`<div><kbd>${k}</kbd> ${v}</div>`).join('')}</div>
     <p>Fear builds in combat. At 33% Janis starts wetting her suit. Above 66% she also soils it. Both slow movement. Call Rook to reduce fear. Use a bathroom to change and a pharmacy to refill.</p>
     <div class="options">${button('quality','Graphics · '+settings.quality)}${button('audio','Sound · '+(settings.audio?'On':'Off'))}${button('new','Restart')}</div>
-    <div class="options">${button('close','Resume','primary')}${button('map','District map')}</div>`
+    <div class="options">${button('close','Resume','primary')}${button('map','District map')}${button('fabric','Fabric lab')}</div>`
   }else if(panel==='new'){
     content=heading('Reset progress','New operation')+'<p>Clear this browser’s save and return to the southern gate?</p><div class="options">'+button('restart','Start over','primary')+button('pause','Cancel')+'</div>'
   }else if(panel==='map'){

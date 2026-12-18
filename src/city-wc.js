@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import {Batch} from './city-mesh.js'
 
-// The fixtures sit behind the full sweep of the blade in the equipment view.
 export function createBathroom(scene) {
   let seed=7493
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)

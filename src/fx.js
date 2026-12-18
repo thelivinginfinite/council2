@@ -13,6 +13,28 @@ function softDot(){
   return new T.CanvasTexture(canvas)
 }
 const soft=softDot()
+function muzzleFlare(){
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=128
+  const ctx=canvas.getContext('2d')
+  ctx.translate(64,64)
+  const glow=ctx.createRadialGradient(0,0,2,0,0,64)
+  glow.addColorStop(0,'white')
+  glow.addColorStop(.23,'#ffeaa7f0')
+  glow.addColorStop(.51,'#ff982f80')
+  glow.addColorStop(1,'#ff6e1300')
+  ctx.fillStyle=glow
+  ctx.fillRect(-64,-64,128,128)
+  ctx.globalCompositeOperation='lighter'
+  for(const width of [62,39,49,36]){
+    ctx.rotate(Math.PI/4)
+    ctx.drawImage(soft.image,-width,-4,width*2,8)
+  }
+  return new T.Sprite(new T.SpriteMaterial({
+    map:new T.CanvasTexture(canvas), color:new T.Color(3,2.1,1.25),
+    transparent:true, depthWrite:false, blending:T.AdditiveBlending
+  }))
+}
 export function contact(scale=1){
   const m=new T.Mesh(new T.PlaneGeometry(1.7*scale,1.1*scale),new T.MeshBasicMaterial({
     color:0x160e0a,opacity:.78,map:soft,transparent:true,depthWrite:false}))
@@ -110,17 +132,48 @@ export function createEffects(scene,hero){
     if(active.length>sparks.countMax) active.splice(0,active.length-sparks.countMax)
   }
   sparks.countMax=360
-  const ribbon=new T.BufferGeometry()
-  const points=new T.BufferAttribute(new Float32Array(12*6),3)
-  ribbon.setAttribute('position',points)
-  const inds=[]
-  for(let j=0;j<22;j+=2) inds.push(j,j+1,j+2,j+1,j+2,j+3)
-  ribbon.setIndex(inds)
-  const trail=new T.Mesh(ribbon,unlit(0xffdc91,.4))
-  trail.material.blending=T.AdditiveBlending
-  trail.frustumCulled=false
-  scene.add(trail)
-  const history=[]
+  const flare=muzzleFlare()
+  const tracer=new T.Mesh(new T.CylinderGeometry(.012,.004,1,6,1,true),new T.MeshBasicMaterial({
+    color:new T.Color(3.6,1.8,.5),transparent:true,depthWrite:false,blending:T.AdditiveBlending
+  }))
+  const muzzleLight=new T.PointLight(0xffb15d,0,2.3)
+  flare.visible=tracer.visible=false
+  scene.add(flare,tracer,muzzleLight)
+  const start=new T.Vector3(),end=new T.Vector3()
+  let pending=false,age=1,length=0
+  function shot(target){
+    end.copy(target)
+    pending=true
+    if(target.blocked) burst(target,7,0xffcc74,target.y)
+  }
+  function updateShot(dt){
+    // Simulation fires before the rig is posed. Capture the muzzle once, then
+    // keep the tracer in world space as the hand recoils.
+    if(pending){
+      hero.muzzle.getWorldPosition(start)
+      length=vec.subVectors(end,start).length()
+      tracer.quaternion.setFromUnitVectors(up,vec.normalize())
+      flare.position.copy(start).addScaledVector(vec,.046)
+      flare.material.rotation=Math.random()*tau
+      muzzleLight.position.copy(flare.position)
+      age=0
+      pending=false
+    }else age+=dt
+    const heat=Math.max(0,1-age/.066)
+    const tail=Math.max(0,1-age/.085)
+    muzzleLight.intensity=3.6*heat*heat
+    flare.visible=heat>0
+    tracer.visible=tail>0 && length>0
+    if(flare.visible){
+      flare.scale.setScalar(.31+.21*(1-heat))
+      flare.material.opacity=heat*heat
+    }
+    if(tracer.visible){
+      tracer.position.lerpVectors(end,start,.5*tail)
+      tracer.scale.y=length*tail
+      tracer.material.opacity=tail
+    }
+  }
   function update(dt,game){
     const t=game.time, p=game.p
     const wave=game.pulse
@@ -164,20 +217,7 @@ export function createEffects(scene,hero){
     sparks.count=active.length
     for(const m of [leaves,dust,sparks])m.instanceMatrix.needsUpdate=true
     if(sparks.instanceColor) sparks.instanceColor.needsUpdate=true
-    if(p.attack>.13 && p.attack<.85 && hero.swordTip){
-      history.unshift({tip:hero.swordTip.getWorldPosition(new T.Vector3()),base:hero.swordBase.getWorldPosition(new T.Vector3()),t})
-    }
-    while(history.length && (history.length>12 || t-history.at(-1).t>.125))history.pop()
-    trail.visible=history.length>1
-    if(trail.visible){
-      history.forEach(({base,tip},i)=>{
-        vec.copy(base).lerp(tip,.14+.86*i/history.length)
-        points.setXYZ(2*i,vec.x,vec.y,vec.z)
-        points.setXYZ(2*i+1,tip.x,tip.y,tip.z)
-      })
-      ribbon.setDrawRange(0,6*(history.length-1))
-      points.needsUpdate=true
-    }
+    updateShot(dt)
   }
-  return {update,burst}
+  return {update,burst,shot}
 }

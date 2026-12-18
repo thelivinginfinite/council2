@@ -1,5 +1,5 @@
 import './style.css'
-import { Game,clamp,sites,logs,bossStage } from './game.js'
+import { Game,clamp,sites,logs,bossStage,pistolRange } from './game.js'
 import { createView } from './view.js'
 import { makeUI,toast,menu } from './ui.js'
 import { createAudio } from './audio.js'
@@ -36,11 +36,12 @@ async function boot(){
         break
       case 'open': show(data);break
       case 'toast':toast(data);break
+      case 'shot':view.fx.shot(data);o.shake=.025;break
       case 'hit':
         view.fx.burst(data.e,15,data.who===game.rook?0x62f1fc:0xffb343)
         ui.damage(game,data)
         o.shake=.067
-        freeze=.031
+        freeze=data.who===game.p?.009:.031
         break
       case 'heavy':view.fx.burst(data,18,0x6decfa,.18);break
       case 'burst':view.fx.burst(data,80);o.shake=.175;break
@@ -61,11 +62,11 @@ async function boot(){
   }
   function show(panel){
     release()
-    if(game.panel==='bathroom'||$('modal').classList.contains('bathroom')){
+    if($('modal').classList.contains('fabric')||game.panel==='bathroom'||$('modal').classList.contains('bathroom')){
       view.resize()
     }
     game.panel=panel
-    document.body.classList.toggle('dressing',panel==='bathroom')
+    document.body.classList.toggle('dressing',panel==='bathroom'||panel==='fabric')
     menu(game,settings)
     audio.suspend(!!panel)
     dirty=true
@@ -87,6 +88,8 @@ async function boot(){
       show(game.panel==='new'?'pause':'')
     }else if(id==='map'||id==='pause'){
       if(game.panel!=='dead')show(id===game.panel?'':id)
+    }else if(id==='fabric'){
+      if(!game.panel||game.panel==='pause')show('fabric')
     }else if(id==='quality'){
       const options=['High','Balanced','Low']
       settings.quality=options[(options.indexOf(settings.quality)+1)%3]
@@ -110,12 +113,12 @@ async function boot(){
     }else if(!game.panel){
       if(id==='order') game.order()
       else if(id==='use') game.interact()
-      else if(id==='attack') game.strike()
+      else if(id==='attack') game.strike(o.yaw,o.lock)
       else if(id==='dodge'){
         directions()
         game.evade(input.x,input.z)
       }else if(id==='lock'){
-        o.lock=o.lock?null:game.nearest(game.p,23)
+        o.lock=o.lock?null:game.nearest(game.p,pistolRange)
         toast(o.lock?'Target locked':'Free camera')
       }
     }
@@ -126,6 +129,7 @@ async function boot(){
     const m=Math.max(1,Math.hypot(x,z))
     input.x=(x*Math.cos(o.yaw)+z*Math.sin(o.yaw))/m
     input.z=(z*Math.cos(o.yaw)-x*Math.sin(o.yaw))/m
+    input.lock=o.lock
     input.yaw=o.yaw
     input.sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')||Math.hypot(pad.x,pad.y)>.92
     input.swing=keys.has('KeyJ')||held!==null
@@ -133,6 +137,8 @@ async function boot(){
   window.addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return
     const code=e.code
+    if(code==='KeyV'){action(game.panel==='fabric'?'close':'fabric');return}
+    if(game.panel==='fabric' && code!=='Escape')return
     if(code==='Tab'||code==='Space'||code.startsWith('Arrow'))e.preventDefault()
     if(code==='Escape'||code==='KeyP'){action(game.panel?'close':'pause');return}
     if(code==='KeyM'||code==='Tab'){action('map');return}
@@ -177,7 +183,7 @@ async function boot(){
       joystick(e)
     }else if(dest.closest('[data-action="attack"]')){
       held=e.pointerId
-      game.strike()
+      game.strike(o.yaw,o.lock)
     }else if(dest.id==='world'||dest.id==='doll'){
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,travel:0,button:e.button,doll:dest.id==='doll'}
       dest.setPointerCapture(e.pointerId)
@@ -205,7 +211,7 @@ async function boot(){
     }
     if(e.pointerId===held)held=null
     if(e.pointerId!==drag?.id)return
-    if(!drag.doll&&drag.button===0&&drag.travel<6)game.strike()
+    if(!drag.doll&&drag.button===0&&drag.travel<6)game.strike(o.yaw,o.lock)
     drag=null
   })
   document.addEventListener('pointercancel',release)
@@ -234,11 +240,13 @@ async function boot(){
       audio.update(dt,game,o.yaw)
       if(!ready){
         ready=true
+        if(new URLSearchParams(location.search).has('fabric'))show('fabric')
         document.body.dataset.ready='true'
         $('loading').style.opacity=0
         setTimeout(()=>$('loading').hidden=true,410)
       }
     }else if(game.panel==='bathroom')view.paperDoll(dt,game)
+    else if(game.panel==='fabric')view.lab(dt,game)
     else if(dirty){view.render(0,game,ui);dirty=false}
     requestAnimationFrame(frame)
   }

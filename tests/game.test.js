@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Game, distance, gear, logs, relays, sites } from '../src/game.js'
+import { Game, distance, gear, logs, pistolRange, relays, sites } from '../src/game.js'
 
 const dt = 1 / 60
 const idle = { started: true, yaw: 0, x: 0, z: 0 }
@@ -14,7 +14,7 @@ const reload = save => new Game([], undefined, save)
 
 test('Janis and Rook can finish the campaign with player inputs and keep exploring', () => {
   // Traverse the central avenue and the gap between the two eastern blocks.
-  // The route uses normal movement, strikes and orders. No direct damage or warps.
+  // The route uses normal movement, pistol shots and orders. No direct damage or warps.
   const blocks = [
     { x: 24.5, z: -24, w: 19.63, d: 24.63, h: 24 },
     { x: 24.5, z: -63.5, w: 19.63, d: 7.63, h: 29 }
@@ -196,25 +196,98 @@ test('evading prevents an incoming hit and briefly locks out another evade', () 
   assert.ok(game.p.dodge > 0)
 })
 
-test('one tap attacks once, a late tap chains, and holding attack cycles the combo', () => {
-  const swings = []
-  const game = new Game([], (event, actor) => {
-    if (event === 'swing') swings.push(actor.combo)
+test('one tap fires once, a late tap chains, and releasing held fire stops the combo', () => {
+  const shots = []
+  const game = new Game([], event => {
+    if (event === 'shot') shots.push(game.p.combo)
   })
-  // Keydown starts a strike immediately. The same key can remain down for a frame.
+  // Keydown starts aiming immediately. The same key can remain down for a frame.
   game.strike()
   advance(game, 1, { swing: true })
   advance(game, 120)
-  assert.deepEqual(swings, [0])
+  assert.deepEqual(shots, [0])
 
   game.strike()
-  advance(game, 26)
+  advance(game, 14)
+  assert.ok(game.p.attack > 0)
   game.strike()
   advance(game, 120)
-  assert.deepEqual(swings, [0, 0, 1])
+  assert.deepEqual(shots, [0, 0, 1])
 
-  advance(game, 85, { swing: true })
-  assert.deepEqual(swings.slice(3), [0, 1, 2])
+  advance(game, 53, { swing: true })
+  advance(game, 120)
+  assert.deepEqual(shots.slice(3), [0, 1, 2])
+  assert.equal(game.p.aim, 0)
+})
+
+test('a shot favors a visible threat ahead and alerts the wave at range without lunging', () => {
+  const shots = []
+  const game = new Game([], (event, value) => {
+    if (event === 'shot') shots.push(value)
+  })
+  const front = place(game.enemies[0], { x: 0, z: 5 })
+  const side = place(game.enemies[1], { x: -11, z: 13 })
+  game.strike()
+  advance(game, 5)
+  assert.equal(game.active, false)
+  assert.equal(shots.length, 0)
+  assert.ok(game.p.aim > 0 && game.p.aim < 1)
+  advance(game, 1)
+  near(game.p.aim, 1)
+  assert.deepEqual(shots, [{ x: 0, y: front.coreY, z: 5, blocked: false }])
+  assert.equal(game.active, true)
+  assert.ok(front.hp < front.maxHP)
+  assert.equal(side.hp, side.maxHP)
+  assert.equal(distance(game.p, game.anchor), 0)
+})
+
+test('lock overrides automatic aim and movement becomes strafing during fire', () => {
+  const game = new Game()
+  const front = place(game.enemies[0], { x: 0, z: 12 })
+  const side = place(game.enemies[1], { x: 9, z: 19 })
+  advance(game, 6, { swing: true, lock: side, z: -1, sprint: true })
+  assert.equal(front.hp, front.maxHP)
+  assert.ok(side.hp < side.maxHP)
+  assert.ok(game.p.aimPitch < 0)
+  assert.ok(game.p.strafe < -.9)
+  assert.ok(game.p.z < 19 && game.p.speed > 0 && !game.p.sprint)
+})
+
+test('a wall appearing in the line of fire stops the tracer and cancels a locked hit', () => {
+  const shots = []
+  const game = new Game([{ x: 0, z: 15, w: 1, d: .2, h: 2 }], (event, point) => {
+    if (event === 'shot') shots.push(point)
+  })
+  const target = place(game.enemies[0], { x: 2, z: 5 })
+  game.strike(0, target)
+  advance(game, 4)
+  assert.ok(game.p.yaw < 0)
+  target.x = 0
+  advance(game, 2)
+  assert.equal(target.hp, target.maxHP)
+  assert.equal(shots.length, 1)
+  assert.ok(shots[0].blocked)
+  near(shots[0].x, 0)
+  near(shots[0].z, 15.1)
+})
+
+test('open-air misses respect range and a dodge cancels a shot during aim', () => {
+  const shots = []
+  const game = new Game([], (event, point) => {
+    if (event === 'shot') shots.push(point)
+  })
+  const edge = place(game.enemies[0], { x: 0, z: game.p.z - pistolRange - .1 })
+  game.enemies = [edge]
+  game.strike()
+  advance(game, 20)
+  assert.deepEqual(shots, [{ x: 0, y: 1.45, z: game.p.z - pistolRange, blocked: false }])
+  assert.equal(edge.hp, edge.maxHP)
+  game.strike()
+  advance(game, 4)
+  game.evade(1, 0)
+  advance(game, 30)
+  assert.equal(game.p.aim, 0)
+  assert.equal(shots.length, 1)
 })
 
 test('lethal damage opens the defeat panel and the previous checkpoint is usable', () => {

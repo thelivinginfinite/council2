@@ -10,7 +10,8 @@ Lead Janis and Rook through Minato, a deserted waterfront district. Activate the
 | --- | --- |
 | Move and sprint | WASD and Shift |
 | Look and zoom | Drag the mouse or use arrow keys, scroll to zoom |
-| Greatsword | Click to strike, hold J to chain attacks |
+| Pistol | Click to fire, hold J for repeated shots |
+| Fabric lab | V or choose Fabric lab from the pause menu |
 | Evade | Space and a direction |
 | Lock onto an enemy | F |
 | Call Rook's surge | Q |
@@ -30,7 +31,13 @@ Progress is local to your browser. Relays set checkpoints. Equipment changes, ph
 
 Use Node.js 24 and a WebGL 2 browser. Install with `npm ci`, start with `npm run dev` and run the simulation tests with `npm test`. The game uses Three.js, procedural geometry and textures, skeletal animation and Web Audio. Sound starts on the first interaction. All runtime assets are served locally.
 
-Janis uses [a self-contained GLB](src/assets/motoko.glb) converted from `motoko/generic_item.mesh.ascii` and its textures. Gameplay and the equipment preview share the model with separate poses. The rig faces −Z, with limb segments along local −Y. Keep the `_FABRIC` attribute for suit effects and the `blade`, `swordBase` and `swordTip` nodes for the greatsword and its trail when editing the model.
+Janis uses [a self-contained GLB](src/assets/motoko.glb) converted from `motoko/generic_item.mesh.ascii` and its textures. Gameplay and the equipment preview share the model with separate poses. The rig faces −Z, with limb segments along local −Y. Keep the `_FABRIC` attribute for suit effects. The [sidearm](src/assets/sidearm.glb) uses the grip and rear slide from the holstered pistol in `motoko/motoko.blend`. The hidden parts were reconstructed. The pistol targets one enemy within 23 metres and walls block shots.
+
+## Fabric lab
+
+Press **V** or append `?fabric` to the game URL. Switch between the hanging sample and the suit, drag to rotate, scroll to zoom and move the light to inspect highlights. Adjust wetness and stain independently, then increase drying to see the surface sheen fade while pigment remains. Play the cycle for an automatic comparison. The lab leaves the game meters unchanged.
+
+The shader samples baked liquid and pigment spread maps and a twill texture. Run `node tools/bake-fabric.mjs` to regenerate `src/assets/wicking.png` and `src/assets/twill.png`.
 
 ## Testing GitHub Pages
 

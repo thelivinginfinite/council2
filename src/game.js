@@ -27,16 +27,20 @@ export const logs = [
   {x:-44,z:-49,kind:'log',name:'Emergency band',text:'“Commander, it’s Rook. Keep your receiver on. When the sirens stop, follow my voice.” The transmission has been looping for nine years.'}
 ]
 const fresh = () => ({x:0,z:0,yaw:0,speed:0,attack:0,hurt:0,dead:0,cd:0})
+export const shotPhase = 1/3
+export const pistolRange = 23
+const shotDuration = .30, recovery = .03
 const forces = {
-  scout:{hp:112,r:.52,reach:2.3,speed:3.65,damage:8,period:1.05},
-  guard:{hp:192,r:.65,reach:2.22,speed:2.4,damage:13,period:1.35},
-  warden:{hp:810,r:1.2,reach:3.85,speed:2.55,damage:19,period:1.6}
+  scout:{hp:112,r:.52,reach:2.3,speed:3.65,damage:8,period:1.05,coreY:1.47},
+  guard:{hp:192,r:.65,reach:2.22,speed:2.4,damage:13,period:1.35,coreY:1.27},
+  warden:{hp:810,r:1.2,reach:3.85,speed:2.55,damage:19,period:1.6,coreY:2.06}
 }
 export class Game {
   constructor(colliders=[],notify=()=>{},save) {
     this.emit = notify
     this.blocks = colliders.filter(b=>b.h>.08).map(b=>({...b,l:b.x-b.w/2,r:b.x+b.w/2,t:b.z-b.d/2,b:b.z+b.d/2}))
-    this.p = {...fresh(),x:0,z:19,hp:100,fear:0,wet:0,soil:0,gear:0,combo:0,inv:0,dodge:0,sprint:false}
+    this.p = {...fresh(),x:0,z:19,hp:100,fear:0,wet:0,soil:0,gear:0,combo:0,inv:0,dodge:0,sprint:false,
+      aim:0,aimPitch:0,forward:1,strafe:0}
     this.rook = {...fresh(),x:2.8,z:16.5,special:0}
     this.time = this.elapsed = this.kills = this.stage = this.command = this.cool = this.chain = 0
     this.clear = false
@@ -153,22 +157,54 @@ export class Game {
     a.yaw+=turn(a.yaw,direction)*clamp(dt*13)
     a.speed=speed
   }
-  strike(){
+  strike(yaw=this.p.yaw,lock=null){
     const p=this.p
     if(p.dodge || this.panel || p.dead) return
-    if(p.attack || p.cd>0) {this.queued=.28;return}
+    if(p.attack || p.cd>0) {this.queued=shotDuration+recovery;return}
     this.queued=0
     p.combo=this.chain>0?(p.combo+1)%3:0
     p.attack=.001
-    const near=this.nearest(p,4.8)
-    if(near) p.yaw=angle(p,near)
-    this.emit('swing',p)
+    this.shotYaw=yaw
+    this.shotLock=lock
+  }
+  pistolTarget(){
+    const p=this.p
+    let best=null,score=Infinity
+    for(const e of this.enemies){
+      if(e.dead) continue
+      const d=distance(p,e)
+      if(d>pistolRange || this.obstruction(p,e,0,.85)<1) continue
+      if(e===this.shotLock) return e
+      // Prefer the camera's line of sight, but allow a quick pivot in close quarters.
+      const offset=Math.abs(turn(this.shotYaw,angle(p,e)))
+      if(d>5 && offset>1.05) continue
+      const cost=d+offset*6
+      if(cost<score){best=e;score=cost}
+    }
+    return best
+  }
+  fire(target){
+    const p=this.p
+    if(target){
+      this.emit('shot',{x:target.x,y:target.coreY,z:target.z,blocked:false})
+      this.damage(target,[20,20,30][p.combo],p)
+      if(!this.clear && !this.active) this.engage()
+    }else{
+      const dx=-Math.sin(p.yaw)*pistolRange, dz=-Math.cos(p.yaw)*pistolRange
+      const t=this.obstruction(p,{x:p.x+dx,z:p.z+dz},0,.85)
+      this.emit('shot',{x:p.x+dx*t,y:1.45,z:p.z+dz*t,blocked:t<1})
+    }
+  }
+  engage(){
+    this.active=true
+    this.pin=null
+    this.emit('alert',this.stage)
   }
   evade(x,z){
     const p=this.p
     if(this.panel || p.dead || p.dodge || this.cool>0) return
     if(x||z) p.yaw=Math.atan2(-x,-z)
-    this.queued=p.attack=0
+    this.queued=p.attack=p.aim=0
     p.dodge=.001
     this.cool=.79
     p.inv=.47
@@ -283,7 +319,7 @@ export class Game {
     p.hurt=1
     p.inv=.52
     this.emit('hurt',p)
-    if(!p.hp){p.dead=.001;p.attack=0}
+    if(!p.hp){p.dead=.001;p.attack=p.aim=0}
   }
   shockwave(dt){
     const boss=this.enemies[0]
@@ -327,31 +363,40 @@ export class Game {
     p.inv=Math.max(0,p.inv-dt)
     const mag=Math.min(1,Math.hypot(input.x,input.z))
     const stride=1-(p.wet*.00065+p.soil*.0011)
-    if(input.swing || (this.queued && !p.attack && !p.cd)) this.strike()
+    // Only explicit taps buffer a follow-up. Releasing a held button stops fire.
+    if(!p.attack && !p.cd && (input.swing || this.queued)) this.strike(input.yaw,input.lock)
+    p.aim=clamp(p.aim+dt*(p.attack ? 1/(shotPhase*shotDuration) : this.chain>.55 ? 0 : -4))
+    p.sprint=!!(mag && input.sprint && !p.aim && !p.dodge)
     if(p.dodge){
       p.dodge+=dt/.46
       this.move(p,-Math.sin(p.yaw)*dt*9,-Math.cos(p.yaw)*dt*9)
       if(p.dodge>=1) {p.dodge=0;p.perfect=false}
-    }else if(p.attack){
-      const old=p.attack
-      p.attack+=dt/[.53,.56,.76][p.combo]
-      if(p.attack<.43) this.move(p,-Math.sin(p.yaw)*dt*2.9,-Math.cos(p.yaw)*dt*2.9)
-      if(old<.45&&p.attack>=.45){
-        for(const e of this.enemies) if(distance(p,e)<3.05+e.r && (Math.abs(turn(p.yaw,angle(p,e)))<1.95 || p.combo===2) && this.obstruction(p,e,0,.85)===1) this.damage(e,[20,24,39][p.combo],p)
-      }
-      if(p.attack>=1){p.attack=0;p.cd=.075;this.chain=.74}
     }else if(mag){
-      p.sprint=input.sprint
-      const speed=(input.sprint?7.7*gear[p.gear].pace:4.35)*stride
-      p.yaw+=turn(p.yaw,Math.atan2(-input.x,-input.z))*clamp(dt*16)
+      const speed=(p.sprint?7.7*gear[p.gear].pace:4.35-1.45*p.aim)*stride
+      if(!p.aim) p.yaw+=turn(p.yaw,Math.atan2(-input.x,-input.z))*clamp(dt*16)
       const prev={x:p.x,z:p.z}
       this.move(p,input.x*dt*speed,input.z*dt*speed)
       p.speed=distance(p,prev)/dt
     }
+    if(p.attack){
+      const old=p.attack
+      p.attack+=dt/shotDuration
+      if(old<shotPhase){
+        // Track a moving target until the actual firing frame, then hold through recoil.
+        const target=this.pistolTarget()
+        const yaw=target?angle(p,target):this.shotYaw
+        p.yaw+=turn(p.yaw,yaw)*clamp((p.attack-old)/(shotPhase-old))
+        p.aimPitch=target?Math.atan2(target.coreY-1.45,Math.max(1,distance(p,target))):0
+        if(p.attack>=shotPhase) this.fire(target)
+      }
+      if(p.attack>=1){p.attack=0;p.cd=recovery;this.chain=.74}
+    }
+    if(mag){
+      p.forward=-input.x*Math.sin(p.yaw)-input.z*Math.cos(p.yaw)
+      p.strafe=input.x*Math.cos(p.yaw)-input.z*Math.sin(p.yaw)
+    }
     if(!this.active&& !this.clear && this.stage<relays.length && (distance(p,relays[this.stage])<14 || this.nearest(p,11.5))){
-      this.active=true
-      this.pin=null
-      this.emit('alert',this.stage)
+      this.engage()
     }
     this.shockwave(dt)
     if(p.dead)return

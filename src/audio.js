@@ -221,15 +221,14 @@ export function createAudio() {
     const t=ctx.currentTime+.004
     const [pan,level]=position(data?.e || data)
     switch(name){
-      case 'swing': {
-        const tail=data.combo===2 ? .45 : .33
-        const side=data.combo===1 ? -.31 : .31
-        air(t+.03,490,2700,.245,tail,-side,tail*.43)
-        air(t+.13,1120,134,.27,tail,side,.078)
-        tone(t+.109,308,.047,tail,side,'triangle',72,.086)
-        tone(t+.083,1168,.018,.39,-side,'sine',739,.048)
+      case 'shot':
+        // Keep the report close to the player. Only the impact is spatialized.
+        air(t,random(3950,4650),765,.58,.117,.04,.001,.48)
+        air(t+.001,834,128,.72,.28,.04,.002,.51)
+        tone(t,random(167,183),.235,.23,.04,'triangle',43,.001)
+        air(t+.047,2850,738,.14,.103,.11,.001,1.4)
+        air(t+.097,974,105,.14,.42,-.31,.005,.61)
         break
-      }
       case 'dodge':
         air(t,1820,170,.245,.47,-.14,.051)
         air(t+.095,367,896,.13,.35,.29,.089)

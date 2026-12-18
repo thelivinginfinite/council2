@@ -1,210 +1,178 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { loadFabric } from './fabric.js'
+import { shotPhase, clamp } from './game.js'
 
 const { sin, cos, abs, sqrt, exp, PI, max, min } = Math
 const TAU = PI * 2
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
 const Q = () => new T.Quaternion()
-const mix = (a, b, t) => a + (b - a) * t
-const sat = a => min(1, max(0, a))
-function smooth(a, b, x) {
-  const u = sat((x - a) / (b - a))
-  return u * u * (3 - 2 * u)
-}
-const up = V(0, 1, 0), down = V(0, -1, 0)
+const mix = T.MathUtils.lerp
+const smooth = T.MathUtils.smoothstep
+const down = V(0, -1, 0)
 
-function section(rows, y) {
-  let i = 1
-  while (i < rows.length - 1 && rows[i][0] < y) i++
-  const a = rows[i - 1], b = rows[i], t = sat((y - a[0]) / (b[0] - a[0]))
-  return a.slice(1).map((x, k) => mix(x, b[k + 1], t))
-}
-
-// Load the local rig once. Gameplay and the equipment preview share textures
-// and geometry but have independent skeletons and suit uniforms.
+// Each preview gets independent bones, finger poses and material uniforms.
 export async function loadJanis() {
-  const url = new URL('./assets/motoko.glb', import.meta.url)
-  const { scene } = await new GLTFLoader().loadAsync(url.href)
+  const loader = new GLTFLoader()
+  const [{scene}, pistol, fitFabric] = await Promise.all([
+    loader.loadAsync(new URL('./assets/motoko.glb', import.meta.url).href),
+    loader.loadAsync(new URL('./assets/sidearm.glb', import.meta.url).href),
+    loadFabric()
+  ])
+  const gun = pistol.scene
+  gun.name = 'Sidearm'
+  gun.position.set(-.038, -.018, -.073)
+  scene.getObjectByName('handR').add(gun)
   scene.name = 'Janis'
   scene.traverse(part => {
     if (!part.isMesh) return
     part.castShadow = part.receiveShadow = true
     if (part.isSkinnedMesh) part.frustumCulled = false
-    if (part.material.isMeshBasicMaterial) part.material.toneMapped = false
   })
-  return options => createJanis(clone(scene), options)
+  const createJanis = options => poseJanis(clone(scene), fitFabric, options)
+  return { createJanis, fitFabric }
 }
 
-// Keep the original suit effects in bind space so they move with the fabric.
-function suitEffects(suit) {
-  const condition = new T.Vector3()
-  suit.material = suit.material.clone()
-  suit.material.onBeforeCompile = shader => {
-    shader.uniforms.condition = { value: condition }
-    const declarations = 'uniform vec3 condition; varying vec4 suitPos;\n'
-    shader.vertexShader = declarations + 'attribute float _fabric;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      suitPos = vec4(position, _fabric);
-      vec3 d = (position - vec3(0., .945, .125)) / vec3(.14, .085, .09);
-      float padding = condition.z == 2. ? .012 : condition.z * .005;
-      transformed.z += padding * exp(-dot(d, d));
-    `)
-    shader.fragmentShader = declarations + shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
-      #include <roughnessmap_fragment>
-      vec3 p = suitPos.xyz;
-      float grain = .04 * sin(91. * p.y + 75. * p.z) + .03 * cos(135. * p.x + 182. * p.y);
-      float damp = length(vec2(p.x / .135, (p.y - .878) / .16)) - max(0., .82 - p.y) * 2.8;
-      float dirt = length(vec2(p.x / .12, (p.y - .915) / .10)) + max(0., .068 - p.z) * 7.;
-      vec2 amount = smoothstep(vec2(-.06), vec2(.14), condition.xy - vec2(damp, dirt) + .15 + grain)
-                  * min(vec2(1.), condition.xy * 6.) * suitPos.w;
-      diffuseColor.rgb *= mix(vec3(1.), vec3(.61, .55, .4), amount.x);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.115, .05, .025), amount.y * .8);
-      roughnessFactor *= 1. - .66 * amount.x * (1. - .42 * amount.y);
-    `).replace('#include <emissivemap_fragment>', `
-      #include <emissivemap_fragment>
-      // Equipment level on the belt buckle and back plate.
-      float row = (p.z > 0. ? (p.y - 1.398) / .014 : (p.y - 1.018) / .008) + 1.;
-      float index = floor(row + .5);
-      float edge = max(abs(p.x) / .019, abs(row - index) / .28);
-      float aa = clamp(fwidth(edge), .01, 1.) * .5;
-      if (index >= 0. && index <= condition.z)
-        totalEmissiveRadiance += vec3(1.4, .64, .14) * (1. - smoothstep(1. - aa, 1. + aa, edge));
-    `)
-  }
-  return (wet, soil, gear) => {
-    condition.set((wet / 100) ** .68, (soil / 100) ** .69, gear)
-  }
-}
-
-// Motoko's upper and lower limb segments each point down their local Y axis.
-function solveChain(a,b,target,pole,end,rotation) {
-  const lenA=b.position.length(), lenB=end.position.length()
-  const d=min(lenA+lenB-.00001,max(abs(lenA-lenB)+.001,target.length()))
-  const mid=(d*d+lenA*lenA-lenB*lenB)/(2*d)
-  const dir=target.normalize()
+// All two-joint segments point along local -Y. The pole sets the plane
+// of the bend, and the end effector can hold a fixed orientation.
+function solveChain(a, b, target, pole, end, rotation) {
+  const lenA = b.position.length(), lenB = end.position.length()
+  const d = clamp(target.length(), abs(lenA-lenB)+.001, lenA+lenB-.00001)
+  const mid = (d*d+lenA*lenA-lenB*lenB)/(2*d)
+  const dir = target.normalize()
   pole.addScaledVector(dir,-pole.dot(dir)).normalize().multiplyScalar(sqrt(max(0,lenA*lenA-mid*mid)))
-  const p=pole.addScaledVector(dir,mid)
-  const lower=dir.multiplyScalar(d).sub(p)
+  const p = pole.addScaledVector(dir,mid)
+  const lower = dir.multiplyScalar(d).sub(p)
   a.quaternion.setFromUnitVectors(down,p.normalize())
-  const q=Q().setFromUnitVectors(down,lower.normalize())
+  const q = Q().setFromUnitVectors(down,lower.normalize())
   b.quaternion.copy(a.quaternion).invert().multiply(q)
-  if(rotation) end.quaternion.copy(q).invert().multiply(rotation)
+  if (rotation) end.quaternion.copy(q).invert().multiply(rotation)
   else end.quaternion.identity()
 }
 
-function createJanis(root, { resting = false } = {}) {
+function poseJanis(root, fitFabric, { resting = false } = {}) {
   const part = name => root.getObjectByName(name)
   const hip = part('pelvis'), spine = part('spine'), chest = part('chest'), head = part('head')
-  const sword = part('blade'), gripRotation = sword.quaternion.clone().invert()
-  const appear = suitEffects(part('Suit'))
+  const gun = part('Sidearm'), slide = part('slide'), trigger = part('arm_right_finger_2b')
+  const support = ['2a','2b','2c','3a','3b','3c'].map(id => part('arm_left_finger_'+id))
+  const appear = fitFabric(part('Suit'))
   const standingHeight = hip.position.y
+  part('Holstered').visible = resting
+  gun.visible = !resting
+  if (!resting) part('arm_right_finger_2a').rotation.x=.20
   if (resting) {
-    sword.visible = false
-    // Open the fingers from the grip pose in the unarmed equipment view.
-    sword.parent.traverse(bone => {
-      if (bone.isBone && bone !== sword.parent) bone.quaternion.identity()
+    gun.parent.traverse(bone => {
+      if (bone.isBone && bone !== gun.parent) bone.quaternion.identity()
     })
   }
-  const limbs = ['L', 'R'].map(side => {
-    const arm = part('arm' + side)
+  const limbs = ['L','R'].map(side => {
+    const arm = part('arm'+side)
     return {
       s: side === 'R' ? 1 : -1,
-      arm, elbow: part('elbow' + side), hand: part('hand' + side),
-      shoulder: arm.getWorldPosition(V()),
-      leg: part('thigh' + side), shin: part('shin' + side), foot: part('foot' + side),
-      upperLid: part('upperLid' + side), lowerLid: part('lowerLid' + side),
-      hair: part('hair' + side + '0')
+      arm, elbow: part('elbow'+side), hand: part('hand'+side),
+      shoulder: arm.parent.position.clone().add(arm.position),
+      leg: part('thigh'+side), shin: part('shin'+side), foot: part('foot'+side),
+      upperLid: part('upperLid'+side), lowerLid: part('lowerLid'+side),
+      hair: [0,1,2,3].map(k => part('hair'+side+k))
     }
   })
-  let cycle=0, pace=0, t=0
-  const direction=V(.39,.79,.47).normalize()
-  const rest=V(.354,1.138,-.303)
-  // Keys are [phase, grip position, direction of the blade]. A different
-  // anticipation, contact arc and follow-through for each strike in the chain.
-  const attacks=[
-    [[0,...rest,...direction],[.2,.51,1.31,-.017,.93,.3,.18],
-      [.37,.44,1.27,-.41,.8,.11,-.61],[.51,.16,1.226,-.53,0,-.19,-1],
-      [.71,-.149,1.16,-.29,-.87,-.31,-.32],[.84,.024,1.21,-.352,-.88,.35,-.3],[1,...rest,...direction]],
-    [[0,...rest,...direction],[.19,-.129,1.26,-.266,-.92,.32,-.28],
-      [.32,-.095,1.235,-.391,-.69,-.14,-.71],[.49,.241,1.073,-.462,.09,-.33,-1],
-      [.68,.569,1.239,-.278,.81,.07,-.52],[.8,.547,1.315,-.07,.87,.36,.13],[1,...rest,...direction]],
-    [[0,...rest,...direction],[.19,.341,1.765,-.137,.19,.93,.36],
-      [.35,.213,1.714,-.325,.036,.93,-.29],[.51,.11,1.366,-.531,-.09,.13,-1],
-      [.62,.164,1.014,-.348,-.14,-.363,-.94],[.76,.187,1.033,-.37,-.142,-.33,-.94],[1,...rest,...direction]]
-  ]
-  function update(dt,state={}) {
-    const { speed=0, sprint=false, attack=0, combo=0, dodge=0, hurt=0, fear=0, dead=0, grounded=true, strafe=0, forward=1, wet=0, soil=0, gear=0 }=state
-    t=state.time??(t+dt)
-    const slash=sin(PI*attack), roll=sin(PI*dodge)
-    const fearScale=sat(fear/100)
-    const flinch=hurt*.83*(1-dead)+roll*.28
-    const drive=sat(speed/2.6)*(grounded?1:.34)*(1-dead)
-    pace=mix(pace,drive,1-exp(-dt*16))
-    const run=sprint?1:sat((speed-3.2)/3.5)
-    cycle=(cycle+dt*pace*(1.4+run*.45))%1
-    const phase=cycle*TAU
-    const breath=sin(t*(2.49+fearScale*1.7))
-    const tremor=sin(27*t)*fearScale*fearScale
-    const gait=pace*(1-.81*slash)*(1-roll)
-    const drop=(.024-.052*cos(phase*2))*gait+.041*slash+.315*roll+.083*flinch+.496*dead
-    hip.position.set(.031*gait*sin(phase)+.014*breath+.004*tremor, standingHeight-drop+.003*breath,0)
-    hip.rotation.set(-roll*.29-dead*.24,-.17*gait*cos(phase)+.23*slash*(combo===1?-1:1),.044*gait*sin(phase))
-    spine.rotation.set(-.044-.155*gait-.68*roll-.6*flinch-.19*fearScale-.076*slash-.63*dead,
-      .19*gait*cos(phase)-.25*slash*(combo===1?-1:1),-.06*gait*sin(phase)+.04*breath)
-    chest.rotation.set(-.025*breath+.024*tremor-.121*run*gait-.26*dead,
-      .142*gait*cos(phase)+.067+.45*sin(attack*TAU)*(combo===1?1:-1),-.042*slash+.082*flinch)
-    head.rotation.set(.067+.175*gait-.12*fearScale+.041*breath-.64*dead+.018*tremor,
-      -.072-.12*gait*cos(phase)+.089*sin(.92*t),.042*sin(t*1.385))
-    const inv=hip.quaternion.clone().invert()
-    const move=V(strafe,0,-forward)
-    if(move.lengthSq()<.04)move.z=-1
+  let cycle=0, pace=0, stride=0, t=0
+  function update(dt, state={}) {
+    const { speed=0, attack=0, aim=0, aimPitch=0, dodge=0, hurt=0, fear=0,
+      dead=0, strafe=0, forward=1, wet=0, soil=0, gear=0, drying=0 } = state
+    t = state.time ?? t+dt
+    const roll = sin(PI*dodge), fearScale = clamp(fear/100)
+    const brace = smooth(aim,0,1)*(1-dead)*(1-roll)
+    const kickTime = max(0,attack-shotPhase)
+    const kick = smooth(kickTime,0,.105)*(1-smooth(kickTime,.105,.62))
+    const flinch = hurt*(1-dead)+roll*.24
+    const rate = 1-exp(-dt*16)
+    pace = mix(pace,clamp(speed/2.5),rate)
+    stride = mix(stride,speed,rate)
+    const run = smooth(stride,3.1,7.5)
+    const gait = pace*(1-roll)*(1-dead)
+    const cadence = 1.42+.58*run
+    cycle = (cycle+dt*pace*cadence)%1
+    const phase = cycle*TAU
+    const breath = sin(t*(2.49+fearScale*1.7))
+    const tremor = sin(27*t)*fearScale*fearScale
+    const sway = sin(phase)*gait
+    const twist = cos(phase)*gait*(1-.76*brace)
+    const drop = (.026+.039*cos(phase*2))*gait+.033*brace+.29*roll+.068*flinch+.49*dead
+    hip.position.set(.028*sway+.012*breath+.003*tremor, standingHeight-drop+.003*breath, 0)
+    hip.rotation.set(-roll*.27-dead*.24,-.17*twist-.1*brace,.045*sway)
+    spine.rotation.set(-.034-.13*gait-.56*roll-.38*flinch-.15*fearScale-.055*brace-.58*dead,
+      .21*twist+.09*brace,-.061*sway+.03*breath)
+    chest.rotation.set(-.022*breath+.024*tremor-.115*run*gait-.24*dead+.038*kick,
+      .145*twist+.082+.055*brace+.036*kick,.082*flinch-.025*brace)
+    head.rotation.set(.05+.158*gait-.13*fearScale+.03*breath-.64*dead+.018*tremor+brace*(aimPitch-.04),
+      -.08-.125*twist-.045*brace+.089*sin(.92*t)*(1-brace),.037*sin(t*1.385)+.052*brace)
+
+    // While the boot is planted, match its travel to world speed. The
+    // returning foot lifts heel first and rolls back flat for contact.
+    const inv = hip.quaternion.clone().invert()
+    const move = V(strafe,0,-forward)
+    if (move.lengthSq()<.04) move.z=-1
     move.normalize()
-    for(const {s,leg,shin,foot} of limbs) {
-      const f=(cycle+(s<0?.5:0))%1
-      const stance=mix(.49,.317,sat(speed/4.35))-.056*run
-      const step=(f+1-.25+.5*stance)%1
+    const stance = mix(.43,.235,run)
+    const reach = min(.44,stride*stance/(2*cadence))*(1-roll)*(1-dead)
+    for (const {s,leg,shin,foot} of limbs) {
+      const step=(cycle+(s<0?.5:0)+stance*.5)%1
       const swing=max(0,(step-stance)/(1-stance))
       const lift=sin(PI*swing)*gait
-      const travel=(step<stance?1-2*step/stance:-cos(swing*PI))*(.307+.157*run)*gait
-      const ankle=V(s*(.131+.161*roll+.074*slash),.105+lift*(.175+.13*run),
-        .043-.057*s+(grounded?0:s*.247)+.243*slash*s+dead*.347).addScaledVector(move,travel)
+      const travel=(step<stance ? 1-2*step/stance : -cos(swing*PI))*reach
+      const ankle=V(s*(.135+.145*roll+.045*brace),.105+lift*(.158+.135*run)*(1+.26*sin(TAU*swing)),
+        .044-.054*s+.118*brace*s+dead*.35)
+      // Shorten the crossing step while firing sideways.
+      ankle.z+=travel*move.z
+      ankle.x+=max(-.093,travel*move.x*s)*s
       const target=ankle.sub(hip.position).applyQuaternion(inv).sub(leg.position)
-      const rot=Q().setFromEuler(new T.Euler(-lift*.74,-s*.071,0))
-      solveChain(leg,shin,target,V(s*.162,0,-1),foot,inv.clone().multiply(rot))
+      const rotation=Q().setFromEuler(new T.Euler(-lift*(.52+.44*cos(PI*swing)),-s*.09,0))
+      solveChain(leg,shin,target,V(s*.17,0,-1),foot,inv.clone().multiply(rotation))
     }
-    const [gx,gy,gz,bx,by,bz]=section(attacks[combo%3]||attacks[0],attack)
-    const grip=V(gx,gy,gz)
-    grip.x+=.045*gait*sin(phase)+.065*gait+.13*roll
-    grip.y+=.022*gait*cos(phase*2)+.009*breath+.031*flinch
-    grip.z+=.035*gait*cos(phase)
-    const normal=V(bx,by,bz)
-    normal.x+=.023*breath+.017*tremor+.18*roll
-    normal.y-=.34*gait+.36*roll
-    normal.z+=.137*gait+.056*cos(phase)*gait+.044*breath
-    normal.lerp(V(.949,.31,-.094),dead)
-    const rot=Q().setFromUnitVectors(up,normal.normalize())
-    rot.multiply(Q().setFromAxisAngle(up,-.28+.13*gait*sin(phase)+slash*.61))
-    // The blade is attached to the right glove. Solve the wrist from the
-    // authored grip transform so even a strike at full reach stays in hand.
-    rot.multiply(gripRotation)
-    grip.sub(sword.position.clone().applyQuaternion(rot))
-    const blink=max(sat(1-abs((t%4.17)-3.8)/.109),smooth(.28,.95,hurt),dead)
-    for(const {s,arm,elbow,hand,shoulder,upperLid,lowerLid,hair} of limbs){
-      const target=s===1?grip:
-        V(-.268-.28*slash-.062*roll, .897+.162*gait+.245*slash+.272*roll+.067*fearScale,
-          -.09-.371*gait*cos(phase)+.205*slash-.207*roll)
-      if(s<0) target.lerp(V(-.315,1.23,-.49),dead)
-      if(resting) target.set(s===1?.31:-.27,.945,-.06)
-      target.sub(shoulder)
-      solveChain(arm,elbow,target,V(s*.63,-.72,1),hand,s===1&&!resting?rot:null)
-      if(s===1&&resting) hand.rotation.x=-PI*.5
+
+    // Aim in character space, cancelling torso movement at the wrists.
+    // Both hands follow the same grip through slide travel and recovery.
+    const local = hip.quaternion.clone().multiply(spine.quaternion).multiply(chest.quaternion).invert()
+    const sight = local.multiply(Q().setFromEuler(new T.Euler(aimPitch+kick*.17,.007,-.025*kick)))
+    const ready = V(.085,.065+.405*sin(aimPitch)+.024*kick,-.411+.042*kick)
+    const left = V(-.091,-.019,-.018).applyQuaternion(sight).add(ready)
+    const blink = max(clamp(1-abs((t%4.17)-3.8)/.109),smooth(hurt,.28,.95),dead)
+    if (!resting) {
+      slide.position.z = .018*smooth(kickTime,0,.055)*(1-smooth(kickTime,.055,.28))
+      trigger.rotation.y = .11 + .04*brace + .12*kick
+      support.forEach((bone,i) => { bone.rotation.z = [.37,.76,.48,.24,.51,.34][i]*brace })
+    }
+    for (const {s,arm,elbow,hand,shoulder,upperLid,lowerLid,hair} of limbs) {
+      let wrist, rotation
+      if (resting) {
+        wrist=V(s===1?.31:-.27,-.38,-.06)
+      } else if (s>0) {
+        wrist=V(.289+.032*roll,-.26+.146*gait+.13*roll+.024*sway,-.23-.105*gait-.063*twist)
+        wrist.lerp(V(.28,-.34,-.175),dead).lerp(ready,brace)
+        rotation=Q().setFromEuler(new T.Euler(-.84+.57*gait+.3*roll+.022*breath,-.09,.09+.071*sway))
+        rotation.slerp(sight,brace)
+      } else {
+        wrist=V(-.255-.068*roll,-.376+.164*gait+.24*roll+.056*fearScale,-.079-.346*twist-.17*roll)
+        wrist.lerp(V(-.31,-.1,-.42),dead).lerp(left,brace)
+      }
+      solveChain(arm,elbow,wrist.sub(shoulder),V(s*.67,-.84,1),hand,rotation)
+      if (s>0 && resting) hand.rotation.x=-PI*.5
+      if (s<0 && brace) {
+        rotation=sight.clone().multiply(Q().setFromEuler(new T.Euler(PI*.5,-.1,.14)))
+        const forearm=arm.quaternion.clone().multiply(elbow.quaternion).invert()
+        hand.quaternion.slerp(forearm.multiply(rotation),brace)
+      }
       upperLid.rotation.x=-.45*blink
       lowerLid.rotation.x=.14*blink
-      hair.rotation.x=-.24*gait+.055*sin(5.21*t+s)
+      hair.forEach((joint,i) => {
+        joint.rotation.x=-.087*gait+.025*sin(5.21*t+s-i*.62)+.049*gait*sin(phase*2-i*.68)+.071*kick
+        joint.rotation.z=.026*sway+.015*sin(3*t-i*.51)
+      })
     }
-    appear(wet,soil,gear)
+    appear(wet,soil,gear,drying)
   }
   update(0)
-  return {root,update,swordBase:part('swordBase'),swordTip:part('swordTip')}
+  return {root,update,muzzle:part('muzzle')}
 }
